@@ -3,12 +3,7 @@ import string
 import numpy as np
 import csv
 
-#batch_sizes = 5
-#str_lengths = 8
-#seed=np.array(['cjrkxyva', 'bkmprcqu', 'xmrfoyli', 'tkzivtuu', 'pqfzzywf'])
-
-#pool = string.ascii_letters + " "
-
+# Calculates the score of a string with respect to the key ( letters matching/total letters )
 def _perc(val, key):
     points = 0
     for i in range(len(val)):
@@ -16,23 +11,26 @@ def _perc(val, key):
             points += 1/len(val)
     return points
 
+# Calculates the score of each string in a batch
 def _get_points(arr, key):
     arr_pts = np.zeros((len(arr)))
     for i in range(len(arr)):
         arr_pts[i]=_perc(arr[i], key)
     return arr_pts
 
+# Selects a random list of strings
 def _select_strings(mask, arr, row_data_slices):
     rand_ch = []
-    if mask.shape[0] == 1:
+    if mask.shape[0] == 1:      # If string should only be chosen from the first row of mask (Highest points)
         rand_ch = np.random.choice(arr[mask[0]], size = row_data_slices[0], replace=False)
-    else:
+    else:                       # For masks where string with scores less than the highest score are chosen
         for i in range(len(row_data_slices)):
             rand_ch.append(np.array(np.random.choice(arr[mask[i]], size=row_data_slices[i], replace=False)).ravel())
         rand_ch = np.concatenate(rand_ch)
 
     return rand_ch.ravel()
 
+# Merges the selected strings in a random order
 def _new_strings(string_arr, arr_len, max_crossing, batch_size, str_length):
     rand_list = np.zeros(shape=(arr_len, (max_crossing + 1)))
     for i in range(arr_len):
@@ -46,12 +44,14 @@ def _new_strings(string_arr, arr_len, max_crossing, batch_size, str_length):
 
     return new_arr
 
+#The main function for generating a new batch (Masking -> Selection -> Combination)
 def newarr(pts,str_length, batch_size, max_crossing, arr=None):
 
     sorted_pts = sorted(set(pts), reverse=True)
     mask = np.zeros((len(sorted_pts), len(pts)), dtype=bool)
     top_pts = np.array(sorted_pts)
 
+    # Creates 2D mask ( Total rows: No. of distinct scores (eg: 0.75, 0.5, 0.25), Columns: Strings which match(eg: T, F, F)
     for i in range(len(sorted_pts)):
         for j in range(len(pts)):
             if top_pts[i] == pts[j]:
@@ -59,9 +59,10 @@ def newarr(pts,str_length, batch_size, max_crossing, arr=None):
             else:
                 mask[i,j]= False
 
+
     itr = max_crossing
     no_elements_per_row = []
-    for i in mask:
+    for i in mask: # Assigns string order based on mask
         if i.sum() <= itr:
             no_elements_per_row.append(i.sum())
             itr-=i.sum()
@@ -76,11 +77,13 @@ def newarr(pts,str_length, batch_size, max_crossing, arr=None):
 
     return new_arr
 
+# Generates random letters in a string (Mutations)
 def gen_randomness(arr, pool, max_rand=None):
 
-    if max_rand is None:
+    if max_rand is None: # Default value in case no value is provided
         max_rand =  int(np.random.randint(1, len(arr)))
     randomised_arr = arr.copy()
+
     for i in np.random.default_rng().choice(len(randomised_arr), size = min(len(randomised_arr), max_rand), replace=False):
         new_word = str(randomised_arr[i])
         rand_index = np.random.randint(low= 0, high=(len(new_word)))
@@ -89,13 +92,17 @@ def gen_randomness(arr, pool, max_rand=None):
 
     return randomised_arr
 
+# Main function to carry out the entire process
 def test(batch_size=None, str_length=None,
          pool=None, key=None, max_iterations=None,
          crossing = None, randomness_multiplier=None,
          rand_per_batch=None, test_no=None):
 
-    max_crossing = crossing
 
+    ########################################################
+    # This block here initializes default values
+
+    max_crossing = crossing
     if key is None and str_length is None:
         return 'No key provided' , 0, 'NULL', 0, max_crossing, randomness_multiplier, rand_per_batch
     if max_iterations is None:
@@ -126,31 +133,39 @@ def test(batch_size=None, str_length=None,
     seed = np.array([''.join(random.choices(pool, k=len(key))) for _ in range(batch_size)], dtype=f'U{len(key)}')
     bef = seed
     aft = seed
-    counter = 0
-    #print(f'Seed is :\n{seed}\n')
 
-    if test_no is not None:
+    ###############################################
+
+
+    counter = 0 # No. of iterations
+    if test_no is not None: # For testing purposes without excess print statements
         print(f'Beginning Test no: {test_no}')
-        while key not in aft:
+        while key not in aft: # Repeats until target is matched
+
             aft = (newarr(pts=_get_points(arr=bef, key=key), batch_size=batch_size, str_length=str_length, arr=bef,
                           max_crossing=max_crossing))
             score = _get_points(aft, key)
+
+            # This value here decides how much randomness is generated
             max_itr = 8 if score.max() == 0 else np.ceil((1 / score.max()) / 3 + 1) * randomness_multiplier
             for i in range(int(np.random.randint(1, max_itr))):
                 aft = gen_randomness(arr=aft, max_rand=rand_per_batch, pool=pool)
             bef = aft
-            # print(aft)
             counter += 1
 
-            if counter >= max_iterations:
+            if counter >= max_iterations: # Safety check in case the program exceeds maximum iterations
                 print(f'FAILED: Test no: {test_no}')
                 return key, f'Reached maximum number of iterations: {counter}', str_length, batch_size, max_crossing, randomness_multiplier, rand_per_batch
         print(f'Test no: {test_no} completed')
     else:
-        while key not in aft:
+        print(seed)
+        while key not in aft: # If you want to print the new batch every iteration
+
             aft = (newarr(pts=_get_points(arr=bef, key=key), batch_size=batch_size, str_length=str_length, arr=bef,
                           max_crossing=max_crossing))
             score = _get_points(aft, key)
+
+            # This value here decides how much randomness is generated
             max_itr = 8 if score.max() == 0 else np.ceil((1 / score.max()) / 3 + 1) * randomness_multiplier
             for i in range(int(np.random.randint(1, max_itr))):
                 aft = gen_randomness(arr=aft, max_rand=rand_per_batch, pool=pool)
